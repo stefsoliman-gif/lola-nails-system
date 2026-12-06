@@ -194,6 +194,23 @@
 
   .loading{ text-align:center; padding:60px 0; color:var(--gold-dark); font-weight:700; }
 </style>
+<style>
+#login-root{position:fixed; inset:0; z-index:999; display:none; align-items:center; justify-content:center;
+  background:linear-gradient(180deg,var(--green-deep),#0B1A14); padding:24px;}
+#login-root.show{display:flex;}
+#login-root .card{width:100%; max-width:340px; background:var(--paper); border:1px solid var(--line);
+  border-radius:18px; padding:24px 20px; box-shadow:var(--shadow);}
+#login-root .brand{font-family:'Cormorant Garamond',serif; font-size:30px; font-weight:600; letter-spacing:2px;
+  text-align:center; line-height:1; background:linear-gradient(180deg,#E6CC85,#9C7C2E);
+  -webkit-background-clip:text; background-clip:text; color:transparent;}
+#login-root h3{margin:8px 0 18px; text-align:center; font-size:14.5px; font-weight:600; color:var(--green);}
+#login-root .fld{margin-bottom:12px;}
+#login-root label{display:block; font-size:12px; color:var(--green); margin-bottom:5px; opacity:.85;}
+#login-root input{width:100%; padding:11px 12px; border:1px solid rgba(23,50,38,.18); border-radius:10px;
+  font-family:inherit; font-size:14px; background:#fff; color:var(--ink);}
+#login-root .err{min-height:16px; font-size:12px; color:var(--maroon); margin:2px 0 10px;}
+#login-root .btn[disabled]{opacity:.6;}
+</style>
 </head>
 <body>
 <div id="app">
@@ -221,10 +238,12 @@
   </nav>
   <div class="toast" id="toast"></div>
   <div id="modal-root"></div>
+  <div id="login-root"></div>
 </div>
 
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script>
   const firebaseConfig = {
     apiKey: "AIzaSyBIFGzgjTtSWUgWMd-4muQv3lSKcLnRhlI",
@@ -236,6 +255,7 @@
   };
   firebase.initializeApp(firebaseConfig);
   const db = firebase.firestore();
+  const auth = firebase.auth();
 </script>
 <script>
 const STORE = {
@@ -942,11 +962,45 @@ document.getElementById('notif-bell').onclick = async ()=>{
 };
 updateBellUI();
 
-/* ---------- init ---------- */
-(async function init(){
+/* ---------- gate: تسجيل دخول الإدارة ---------- */
+let appStarted = false;
+let pendingMsg = '';
+function showLogin(msg){
+  const r = document.getElementById('login-root');
+  r.innerHTML = `<div class="card"><div class="brand">LOLA</div><h3>تسجيل دخول الإدارة</h3>
+    <div class="fld"><label>الإيميل</label><input id="lg-email" type="email" autocomplete="username"></div>
+    <div class="fld"><label>كلمة السر</label><input id="lg-pass" type="password" autocomplete="current-password"></div>
+    <div class="err" id="lg-err">${msg ? escapeHtml(msg) : ''}</div>
+    <button class="btn btn-gold btn-block" id="lg-btn">دخول</button></div>`;
+  r.classList.add('show');
+  const go = async ()=>{
+    const email = document.getElementById('lg-email').value.trim();
+    const pass = document.getElementById('lg-pass').value;
+    const err = document.getElementById('lg-err'), btn = document.getElementById('lg-btn');
+    if(!email || !pass){ err.textContent = 'اكتبي الإيميل وكلمة السر'; return; }
+    btn.disabled = true; err.textContent = '';
+    try{ await auth.signInWithEmailAndPassword(email, pass); }
+    catch(e){
+      err.textContent = (e.code === 'auth/too-many-requests') ? 'محاولات كتير، استني شوية وحاولي تاني' : 'الإيميل أو كلمة السر غلط';
+      btn.disabled = false;
+    }
+  };
+  document.getElementById('lg-btn').onclick = go;
+  document.getElementById('lg-pass').onkeydown = e=>{ if(e.key === 'Enter') go(); };
+}
+function hideLogin(){ const r = document.getElementById('login-root'); r.classList.remove('show'); r.innerHTML = ''; }
+auth.onAuthStateChanged(async (user)=>{
+  if(!user){ state.ready = false; showLogin(pendingMsg); pendingMsg = ''; return; }
+  let isAdmin = false;
+  try{ const adm = await db.collection('admins').doc(user.uid).get(); isAdmin = adm.exists; }
+  catch(e){ pendingMsg = 'تعذر التحقق من الصلاحية، حاولي تاني'; await auth.signOut(); return; }
+  if(!isAdmin){ pendingMsg = 'الحساب ده مش مصرّح له بدخول الإدارة'; await auth.signOut(); return; }
+  hideLogin();
+  if(appStarted) return;
+  appStarted = true;
   await loadData();
   render();
-})();
+});
 </script>
 </body>
 </html>
